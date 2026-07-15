@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import queue
 import tkinter as tk
+from tkinter import ttk
 from typing import Callable, Optional
 
 MAX_BOX_CHARS = 6000
@@ -23,6 +24,7 @@ class SubtitleOverlay:
         self.on_start = on_start
         self.on_stop = on_stop
         self._running = False
+        self._section_options: dict[str, str] = {}
 
         self.root = tk.Tk()
         self.root.title("LiveSubTranslator")
@@ -98,21 +100,32 @@ class SubtitleOverlay:
         )
         self.toggle_btn.pack(side="right", padx=8, pady=6)
 
+        self.section_var = tk.StringVar(value="Caricamento sezioni OneNote...")
+        self.section_combo = ttk.Combobox(
+            bar, textvariable=self.section_var, state="disabled", width=32, values=[]
+        )
+        self.section_combo.pack(side="right", padx=(8, 0), pady=6)
+
     # ---- eventi -----------------------------------------------------------
 
     def _toggle(self) -> None:
         if not self._running:
             self._running = True
             self.toggle_btn.configure(text="■ Ferma", bg="#a83232")
+            self.section_combo.configure(state="disabled")
             self.set_status("Avvio in corso...")
             if self.on_start:
                 self.on_start()
         else:
             self._running = False
             self.toggle_btn.configure(text="▶ Avvia", bg="#2d7d46")
+            self._refresh_section_combo_state()
             self.set_status("Fermato")
             if self.on_stop:
                 self.on_stop()
+
+    def _refresh_section_combo_state(self) -> None:
+        self.section_combo.configure(state="readonly" if self._section_options else "disabled")
 
     def _on_close(self) -> None:
         if self._running and self.on_stop:
@@ -132,6 +145,13 @@ class SubtitleOverlay:
         da un click (es. la pipeline si ferma da sola dopo un errore)."""
         self.update_queue.put(("stopped", None))
 
+    def set_section_options(self, options: list[tuple[str, str]], selected_id: str | None) -> None:
+        """options: lista di (etichetta 'Notebook › Sezione', section_id)."""
+        self.update_queue.put(("sections", (options, selected_id)))
+
+    def get_selected_section_id(self) -> str | None:
+        return self._section_options.get(self.section_var.get())
+
     def run(self) -> None:
         self.root.mainloop()
 
@@ -148,9 +168,28 @@ class SubtitleOverlay:
                 elif kind == "stopped":
                     self._running = False
                     self.toggle_btn.configure(text="▶ Avvia", bg="#2d7d46")
+                    self._refresh_section_combo_state()
+                elif kind == "sections":
+                    self._apply_section_options(*payload)
         except queue.Empty:
             pass
         self.root.after(100, self._poll_queue)
+
+    def _apply_section_options(
+        self, options: list[tuple[str, str]], selected_id: str | None
+    ) -> None:
+        self._section_options = {label: sid for label, sid in options}
+        labels = list(self._section_options.keys())
+        if not labels:
+            self.section_var.set("Nessuna sezione OneNote trovata")
+            self.section_combo.configure(values=[], state="disabled")
+            return
+
+        self.section_combo.configure(values=labels)
+        selected_label = next((label for label, sid in options if sid == selected_id), labels[0])
+        self.section_var.set(selected_label)
+        if not self._running:
+            self.section_combo.configure(state="readonly")
 
     def _render_line(self, original: str, translation: str | None, language: str | None) -> None:
         self._append_text(self.orig_widget, original)

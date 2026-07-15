@@ -21,12 +21,12 @@ GRAPH_BASE = "https://graph.microsoft.com/v1.0"
 
 
 def list_sections() -> list[dict]:
-    """Elenca notebook/sezioni OneNote disponibili, per trovare ONENOTE_SECTION_ID."""
+    """Elenca notebook/sezioni OneNote disponibili, con il nome del notebook incluso."""
     token = get_access_token()
     resp = requests.get(
         f"{GRAPH_BASE}/me/onenote/sections",
         headers={"Authorization": f"Bearer {token}"},
-        params={"$select": "id,displayName,parentNotebook"},
+        params={"$select": "id,displayName", "$expand": "parentNotebook($select=displayName)"},
         timeout=15,
     )
     resp.raise_for_status()

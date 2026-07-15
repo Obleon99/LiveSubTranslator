@@ -9,7 +9,7 @@ import threading
 import config
 from audio.capture import SystemAudioCapture
 from audio.chunker import SpeechChunker
-from onenote.writer import OneNoteWriter
+from onenote.writer import OneNoteWriter, list_sections
 from transcription.whisper_engine import WhisperEngine
 from translation.argos_translator import ArgosTranslator
 from ui.overlay import SubtitleOverlay
@@ -51,7 +51,8 @@ class Pipeline:
 
             self.overlay.set_status("Login Microsoft / apertura pagina OneNote...")
             self.onenote = OneNoteWriter(
-                on_error=lambda msg: self.overlay.set_status(f"Errore scrittura OneNote: {msg}")
+                section_id=self.overlay.get_selected_section_id(),
+                on_error=lambda msg: self.overlay.set_status(f"Errore scrittura OneNote: {msg}"),
             )
             self.onenote.start()
 
@@ -115,9 +116,25 @@ class Pipeline:
         self.overlay.set_status(final_status)
 
 
+def _load_onenote_sections(overlay: SubtitleOverlay) -> None:
+    try:
+        sections = list_sections()
+    except Exception as exc:  # noqa: BLE001
+        overlay.set_section_options([], None)
+        overlay.set_status(f"Errore caricamento sezioni OneNote: {exc}")
+        return
+
+    options = [
+        (f"{sec.get('parentNotebook', {}).get('displayName', '?')} › {sec['displayName']}", sec["id"])
+        for sec in sections
+    ]
+    overlay.set_section_options(options, config.ONENOTE_SECTION_ID)
+
+
 def build_app() -> SubtitleOverlay:
     overlay = SubtitleOverlay()
     pipeline = Pipeline(overlay)
     overlay.on_start = pipeline.start
     overlay.on_stop = pipeline.stop
+    threading.Thread(target=_load_onenote_sections, args=(overlay,), daemon=True).start()
     return overlay

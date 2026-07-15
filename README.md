@@ -51,15 +51,17 @@ L'integrazione OneNote usa Microsoft Graph API. Serve un'app registrata gratuita
 7. Incolla il **Client ID** copiato al punto 4 in `.env` come `AZURE_CLIENT_ID`.
 8. Lascia `AZURE_TENANT_ID=consumers` se usi un account Microsoft personale (outlook.com/hotmail/live). Se il tuo OneNote è su un account aziendale/scuola, usa `AZURE_TENANT_ID=organizations` (o l'ID del tuo tenant).
 
-## 4. Trovare la sezione OneNote di destinazione
+## 4. Scegliere la sezione OneNote di destinazione
+
+Non è obbligatorio impostare `ONENOTE_SECTION_ID` in `.env`: all'avvio di `main.py` l'app elenca automaticamente notebook e sezioni disponibili in un menu a tendina nella barra in basso ("Notebook › Sezione"), da cui puoi scegliere prima di premere "Avvia". La prima volta che l'app deve fare login su Microsoft ti verrà mostrato un **codice** e l'indirizzo `https://microsoft.com/devicelogin`: apri quel link in un browser, inserisci il codice ed effettua il login con lo stesso account Microsoft di OneNote. Il token viene salvato in `token_cache.bin` per i login successivi (silenziosi). La selezione nel menu a tendina non viene ricordata tra un avvio e l'altro: se non scegli nulla, si usa `ONENOTE_SECTION_ID` da `.env` come default.
+
+In alternativa, per impostare `ONENOTE_SECTION_ID` manualmente o per un test rapido di scrittura:
 
 ```powershell
 python scripts/test_onenote.py
 ```
 
-La prima volta ti verrà mostrato un **codice** e l'indirizzo `https://microsoft.com/devicelogin`: apri quel link in un browser, inserisci il codice ed effettua il login con lo stesso account Microsoft di OneNote. Il token viene salvato in `token_cache.bin` per i login successivi (silenziosi).
-
-Lo script elenca notebook/sezioni con i relativi ID. Copia l'ID della sezione desiderata in `.env` come `ONENOTE_SECTION_ID`, poi rilancia lo script: scriverà una riga di test sulla pagina "Live Subtitles" per confermare che tutto funzioni.
+Lo script elenca notebook/sezioni con i relativi ID (da copiare in `.env` come `ONENOTE_SECTION_ID`, se preferisci fissarlo) e, se già impostato, scrive una riga di prova sulla pagina "Live Subtitles" per confermare che tutto funzioni.
 
 ## 5. Verificare la cattura audio
 
