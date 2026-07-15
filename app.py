@@ -40,7 +40,7 @@ class Pipeline:
     def _start_blocking(self) -> None:
         problems = config.validate_for_pipeline()
         if problems:
-            self.overlay.set_status("Errore config: " + "; ".join(problems))
+            self._stop_blocking(final_status="Errore config: " + "; ".join(problems))
             return
 
         try:
@@ -71,8 +71,7 @@ class Pipeline:
 
             self.overlay.set_status("In ascolto...")
         except Exception as exc:  # noqa: BLE001
-            self.overlay.set_status(f"Errore all'avvio: {exc}")
-            self._stop_blocking()
+            self._stop_blocking(final_status=f"Errore all'avvio: {exc}")
 
     def _process_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -100,7 +99,7 @@ class Pipeline:
             if self.onenote is not None:
                 self.onenote.enqueue(result.text, translation or "")
 
-    def _stop_blocking(self) -> None:
+    def _stop_blocking(self, final_status: str = "Fermato") -> None:
         self._stop_event.set()
         if self.chunker is not None:
             self.chunker.stop()
@@ -110,7 +109,8 @@ class Pipeline:
             self.onenote.stop()
         if self._worker_thread is not None:
             self._worker_thread.join(timeout=2)
-        self.overlay.set_status("Fermato")
+        self.overlay.notify_stopped()
+        self.overlay.set_status(final_status)
 
 
 def build_app() -> SubtitleOverlay:

@@ -104,6 +104,11 @@ class SubtitleOverlay:
     def add_line(self, original: str, translation: str | None, language: str | None) -> None:
         self.update_queue.put(("line", (original, translation, language)))
 
+    def notify_stopped(self) -> None:
+        """Riporta pulsante/stato a 'fermo', anche se lo stop non è partito
+        da un click (es. la pipeline si ferma da sola dopo un errore)."""
+        self.update_queue.put(("stopped", None))
+
     def run(self) -> None:
         self.root.mainloop()
 
@@ -117,6 +122,9 @@ class SubtitleOverlay:
                     self.status_label.configure(text=payload)
                 elif kind == "line":
                     self._render_line(*payload)
+                elif kind == "stopped":
+                    self._running = False
+                    self.toggle_btn.configure(text="▶ Avvia", bg="#2d7d46")
         except queue.Empty:
             pass
         self.root.after(100, self._poll_queue)
