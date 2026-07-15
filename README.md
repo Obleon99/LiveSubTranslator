@@ -3,11 +3,12 @@
 App desktop Windows leggera che:
 1. Cattura in tempo reale l'audio di sistema (funziona con **qualunque** player/sito: YouTube, Twitch, Kick, ecc. — non serve un'estensione per sito).
 2. Trascrive il parlato in locale con **Whisper** (nessun audio inviato a terzi).
-3. Se la lingua rilevata non è italiano, traduce con **Claude** in modo contestuale e idiomatico (non parola-per-parola).
+3. Se la lingua rilevata non è italiano, traduce in locale con **Argos Translate** (motore neurale open-source, offline, gratuito — nessun testo inviato a terzi).
 4. Mostra tutto in un overlay sempre in primo piano e scrive in tempo reale (a blocchi) su una pagina **OneNote**.
 
 ## Limiti da conoscere
 
+- La traduzione con **Argos Translate** avviene frase per frase, senza contesto tra una frase e l'altra: la resa di modi di dire, gergo e coerenza terminologica è più debole rispetto a un traduttore basato su LLM. Al primo utilizzo di ogni coppia di lingue serve una connessione internet per scaricare il pacchetto lingua (qualche decina di MB); dopo il download la traduzione funziona interamente offline.
 - La trascrizione avviene a **livello di frase** (quando viene rilevata una pausa nel parlato), con una latenza tipica di 1-4 secondi — come i sottotitoli live di YouTube. Non esiste un output letteralmente istantaneo parola-per-parola con Whisper.
 - Le scritture su OneNote sono **raggruppate** ogni `ONENOTE_FLUSH_SECONDS` secondi (default 8), non per ogni singola riga, per rispettare i limiti di Microsoft Graph.
 - Funziona solo su **Windows** (usa la cattura audio WASAPI loopback).
@@ -29,8 +30,6 @@ pip install -r requirements.txt
 ```powershell
 copy .env.example .env
 ```
-
-Apri `.env` e imposta almeno `ANTHROPIC_API_KEY` (da [console.anthropic.com](https://console.anthropic.com)).
 
 `WHISPER_MODEL_SIZE` determina la qualità/velocità della trascrizione:
 - `small` (default): buon compromesso su CPU.
@@ -91,7 +90,7 @@ config.py               # lettura .env
 audio/capture.py        # cattura audio di sistema (WASAPI loopback)
 audio/chunker.py        # segmentazione per pause di parlato
 transcription/whisper_engine.py  # trascrizione locale (faster-whisper)
-translation/claude_translator.py # traduzione contestuale IT (Claude)
+translation/argos_translator.py # traduzione locale IT (Argos Translate)
 onenote/auth.py          # login Microsoft (device-code flow)
 onenote/writer.py        # scrittura a blocchi su OneNote (Graph API)
 ui/overlay.py             # overlay sottotitoli + controlli

@@ -11,7 +11,7 @@ from audio.capture import SystemAudioCapture
 from audio.chunker import SpeechChunker
 from onenote.writer import OneNoteWriter
 from transcription.whisper_engine import WhisperEngine
-from translation.claude_translator import ClaudeTranslator
+from translation.argos_translator import ArgosTranslator
 from ui.overlay import SubtitleOverlay
 
 
@@ -21,7 +21,7 @@ class Pipeline:
         self.capture: SystemAudioCapture | None = None
         self.chunker: SpeechChunker | None = None
         self.whisper: WhisperEngine | None = None
-        self.translator: ClaudeTranslator | None = None
+        self.translator: ArgosTranslator | None = None
         self.onenote: OneNoteWriter | None = None
 
         self.segment_queue: queue.Queue = queue.Queue()
@@ -47,7 +47,7 @@ class Pipeline:
             self.overlay.set_status("Carico il modello Whisper (puo' richiedere qualche minuto la prima volta)...")
             self.whisper = WhisperEngine()
 
-            self.translator = ClaudeTranslator()
+            self.translator = ArgosTranslator()
 
             self.overlay.set_status("Login Microsoft / apertura pagina OneNote...")
             self.onenote = OneNoteWriter()

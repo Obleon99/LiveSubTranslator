@@ -16,9 +16,6 @@ def _get_int(name: str, default: int) -> int:
     return int(value) if value else default
 
 
-ANTHROPIC_API_KEY = _get("ANTHROPIC_API_KEY")
-TRANSLATION_MODEL = _get("TRANSLATION_MODEL", "claude-haiku-4-5-20251001")
-
 WHISPER_MODEL_SIZE = _get("WHISPER_MODEL_SIZE", "small")
 WHISPER_DEVICE = _get("WHISPER_DEVICE", "cpu")
 TARGET_LANGUAGE = _get("TARGET_LANGUAGE", "it")
@@ -40,8 +37,6 @@ GRAPH_SCOPES = ["Notes.ReadWrite"]
 def validate_for_pipeline() -> list[str]:
     """Ritorna una lista di problemi di configurazione bloccanti per l'avvio della pipeline completa."""
     problems = []
-    if not ANTHROPIC_API_KEY:
-        problems.append("ANTHROPIC_API_KEY mancante in .env")
     if not AZURE_CLIENT_ID:
         problems.append("AZURE_CLIENT_ID mancante in .env (vedi README.md per la registrazione app Azure)")
     return problems

@@ -1,7 +1,7 @@
 faster-whisper>=1.0.3
 PyAudioWPatch>=0.2.12.7
 numpy>=1.26
-anthropic>=0.40.0
+argostranslate>=1.9.6
 msal>=1.31.0
 requests>=2.32.0
 python-dotenv>=1.0.1
