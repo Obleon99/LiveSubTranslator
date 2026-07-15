@@ -50,7 +50,9 @@ class Pipeline:
             self.translator = ArgosTranslator()
 
             self.overlay.set_status("Login Microsoft / apertura pagina OneNote...")
-            self.onenote = OneNoteWriter()
+            self.onenote = OneNoteWriter(
+                on_error=lambda msg: self.overlay.set_status(f"Errore scrittura OneNote: {msg}")
+            )
             self.onenote.start()
 
             self.overlay.set_status("Avvio cattura audio di sistema...")

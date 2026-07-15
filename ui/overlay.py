@@ -10,7 +10,7 @@ import queue
 import tkinter as tk
 from typing import Callable, Optional
 
-MAX_TEXT_LINES = 400
+MAX_BOX_CHARS = 6000
 
 
 class SubtitleOverlay:
@@ -31,9 +31,9 @@ class SubtitleOverlay:
             self.root.attributes("-alpha", 0.94)
         except tk.TclError:
             pass
-        self.root.geometry("900x260+80+80")
+        self.root.geometry("900x420+80+80")
         self.root.configure(bg="#111111")
-        self.root.minsize(420, 160)
+        self.root.minsize(420, 240)
 
         self._build_controls()
         self._build_subtitle_area()
@@ -44,22 +44,45 @@ class SubtitleOverlay:
     # ---- costruzione UI -------------------------------------------------
 
     def _build_subtitle_area(self) -> None:
-        self.text_widget = tk.Text(
-            self.root,
+        # Griglia con due righe di peso uguale: garantisce uno split 50/50 fisso,
+        # a differenza di pack() dove il primo box occuperebbe tutto lo spazio
+        # richiesto "naturalmente" dal widget Text prima che il secondo sia disegnato.
+        container = tk.Frame(self.root, bg="#111111")
+        container.pack(fill="both", expand=True)
+        container.grid_rowconfigure(0, weight=1)
+        container.grid_rowconfigure(2, weight=1)
+        container.grid_columnconfigure(0, weight=1)
+
+        self.orig_widget = self._build_text_box(container, 0, "ORIGINALE", "#9ecbff", bold=False)
+        tk.Frame(container, bg="#2a2a2a", height=1).grid(row=1, column=0, sticky="ew")
+        self.trans_widget = self._build_text_box(container, 2, "TRADUZIONE", "#ffffff", bold=True)
+
+    @staticmethod
+    def _build_text_box(parent: tk.Frame, row: int, label: str, fg: str, bold: bool) -> tk.Text:
+        box = tk.Frame(parent, bg="#111111")
+        box.grid(row=row, column=0, sticky="nsew")
+        box.grid_rowconfigure(1, weight=1)
+        box.grid_columnconfigure(0, weight=1)
+
+        tk.Label(
+            box, text=label, bg="#111111", fg="#555555", font=("Segoe UI", 8, "bold"), anchor="w"
+        ).grid(row=0, column=0, sticky="ew", padx=10, pady=(6, 0))
+
+        text_widget = tk.Text(
+            box,
+            height=1,
             bg="#111111",
-            fg="#f5f5f5",
-            font=("Segoe UI", 11),
+            fg=fg,
+            font=("Segoe UI", 11, "bold" if bold else "normal"),
             wrap="word",
             bd=0,
             highlightthickness=0,
             padx=10,
-            pady=8,
+            pady=4,
         )
-        self.text_widget.pack(fill="both", expand=True)
-        self.text_widget.tag_configure("meta", foreground="#777777", font=("Segoe UI", 8))
-        self.text_widget.tag_configure("orig", foreground="#9ecbff")
-        self.text_widget.tag_configure("trans", foreground="#ffffff", font=("Segoe UI", 11, "bold"))
-        self.text_widget.configure(state="disabled")
+        text_widget.grid(row=1, column=0, sticky="nsew", padx=0, pady=4)
+        text_widget.configure(state="disabled")
+        return text_widget
 
     def _build_controls(self) -> None:
         bar = tk.Frame(self.root, bg="#1a1a1a")
@@ -130,18 +153,18 @@ class SubtitleOverlay:
         self.root.after(100, self._poll_queue)
 
     def _render_line(self, original: str, translation: str | None, language: str | None) -> None:
-        self.text_widget.configure(state="normal")
-        meta = f"[{language}] " if language else ""
-        self.text_widget.insert("end", meta, "meta")
-        self.text_widget.insert("end", f"{original}\n", "orig")
+        self._append_text(self.orig_widget, original)
         if translation:
-            self.text_widget.insert("end", f"  → {translation}\n\n", "trans")
-        else:
-            self.text_widget.insert("end", "\n")
+            self._append_text(self.trans_widget, translation)
 
-        line_count = int(self.text_widget.index("end-1c").split(".")[0])
-        if line_count > MAX_TEXT_LINES:
-            self.text_widget.delete("1.0", "3.0")
+    @staticmethod
+    def _append_text(widget: tk.Text, text: str) -> None:
+        widget.configure(state="normal")
+        widget.insert("end", text.strip() + " ")
 
-        self.text_widget.see("end")
-        self.text_widget.configure(state="disabled")
+        char_count = len(widget.get("1.0", "end-1c"))
+        if char_count > MAX_BOX_CHARS:
+            widget.delete("1.0", f"1.0+{char_count - MAX_BOX_CHARS}c")
+
+        widget.see("end")
+        widget.configure(state="disabled")

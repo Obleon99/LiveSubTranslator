@@ -12,11 +12,12 @@ import time
 
 import requests
 
+from typing import Callable, Optional
+
 import config
 from onenote.auth import get_access_token
 
 GRAPH_BASE = "https://graph.microsoft.com/v1.0"
-ROWS_TARGET_ID = "livesub-rows"
 
 
 def list_sections() -> list[dict]:
@@ -38,10 +39,12 @@ class OneNoteWriter:
         section_id: str | None = None,
         page_title: str | None = None,
         flush_seconds: int | None = None,
+        on_error: Optional[Callable[[str], None]] = None,
     ):
         self.section_id = section_id or config.ONENOTE_SECTION_ID
         self.page_title = page_title or config.ONENOTE_PAGE_TITLE
         self.flush_seconds = flush_seconds or config.ONENOTE_FLUSH_SECONDS
+        self.on_error = on_error
 
         self._token: str | None = None
         self._page_id: str | None = None
@@ -61,16 +64,17 @@ class OneNoteWriter:
                 "ONENOTE_SECTION_ID non configurato. Esegui scripts/test_onenote.py per elencare "
                 "le sezioni disponibili e trovare l'ID da mettere in .env."
             )
+        # Nota: la Graph API di OneNote non accetta target custom (data-id) per il PATCH
+        # di contenuto ("target element is not a valid updateable element", anche su
+        # elementi che esistono e persistono) — l'unico target affidabile è lo speciale
+        # "body", che appende in fondo alla pagina.
         body_html = (
             "<html><head><title>{title}</title></head><body>"
             "<p>Trascrizione live avviata il {ts}</p>"
-            "<table><tr><th>Ora</th><th>Originale</th><th>Traduzione</th></tr>"
-            '<tbody data-id="{target}"></tbody></table>'
             "</body></html>"
         ).format(
             title=html.escape(self.page_title),
             ts=datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-            target=ROWS_TARGET_ID,
         )
 
         resp = requests.post(
@@ -118,13 +122,8 @@ class OneNoteWriter:
             rows = self._pending
             self._pending = []
 
-        rows_html = "".join(
-            "<tr><td>{ts}</td><td>{orig}</td><td>{trans}</td></tr>".format(
-                ts=html.escape(ts), orig=html.escape(orig), trans=html.escape(trans)
-            )
-            for ts, orig, trans in rows
-        )
-        commands = [{"target": ROWS_TARGET_ID, "action": "append", "content": rows_html}]
+        rows_html = "".join(self._row_html(ts, orig, trans) for ts, orig, trans in rows)
+        commands = [{"target": "body", "action": "append", "content": rows_html}]
 
         resp = requests.patch(
             f"{GRAPH_BASE}/me/onenote/pages/{self._page_id}/content",
@@ -141,6 +140,21 @@ class OneNoteWriter:
             )
 
         if resp.status_code >= 400:
-            # non blocca la pipeline: le righe non scritte tornano in coda per il prossimo giro
+            # le righe non scritte tornano in coda per il prossimo giro; l'errore viene
+            # comunque segnalato subito, altrimenti un fallimento persistente passa inosservato
             with self._lock:
                 self._pending = rows + self._pending
+            if self.on_error:
+                self.on_error(f"HTTP {resp.status_code}: {resp.text[:200]}")
+
+    @staticmethod
+    def _row_html(ts: str, orig: str, trans: str) -> str:
+        line = (
+            '<p style="margin-bottom:0"><span style="color:#888888;font-size:9pt">[{ts}]</span> '
+            "{orig}</p>"
+        ).format(ts=html.escape(ts), orig=html.escape(orig))
+        if trans:
+            line += (
+                '<p style="margin-top:0;margin-left:16px"><b>→ {trans}</b></p>'
+            ).format(trans=html.escape(trans))
+        return line
