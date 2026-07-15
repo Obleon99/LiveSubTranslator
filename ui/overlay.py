@@ -35,8 +35,8 @@ class SubtitleOverlay:
         self.root.configure(bg="#111111")
         self.root.minsize(420, 160)
 
-        self._build_subtitle_area()
         self._build_controls()
+        self._build_subtitle_area()
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(100, self._poll_queue)
