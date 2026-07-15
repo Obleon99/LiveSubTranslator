@@ -4,3 +4,4 @@ __pycache__/
 .env
 token_cache.bin
 test_capture.wav
+.claude/settings.local.json
