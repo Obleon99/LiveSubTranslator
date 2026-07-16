@@ -1,14 +1,17 @@
 """Scrittura in tempo reale (batch) su una pagina OneNote via Microsoft Graph API.
 
-Le righe vengono raggruppate e inviate ogni `flush_seconds` secondi (non per ogni
-singola parola) per rispettare i rate limit di Graph e restare affidabili.
+Il testo viene accumulato in due paragrafi che crescono nel tempo (originale e
+traduzione), rispecchiando l'overlay a due box. La Graph API non permette il PATCH
+su target custom (data-id) — l'unico target affidabile è lo speciale "body" — quindi
+ogni flush rigenera l'intero contenuto della pagina dai buffer accumulati e lo
+sostituisce con "action": "replace". I flush avvengono ogni `flush_seconds` secondi
+(non per ogni singola frase) per rispettare i rate limit di Graph.
 """
 from __future__ import annotations
 
 import datetime
 import html
 import threading
-import time
 
 import requests
 
@@ -48,7 +51,15 @@ class OneNoteWriter:
 
         self._token: str | None = None
         self._page_id: str | None = None
-        self._pending: list[tuple[str, str, str]] = []
+        self._created_ts: str | None = None
+        self._original_parts: list[str] = []
+        self._translation_parts: list[str] = []
+        # version, non un semplice bool: se arriva nuovo testo mentre una PATCH è
+        # ancora in volo, il suo completamento non deve "spegnere" il segnale di
+        # modifica accumulato nel frattempo (altrimenti quella frase non verrebbe
+        # mai inviata al giro successivo)
+        self._version = 0
+        self._sent_version = 0
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -58,23 +69,26 @@ class OneNoteWriter:
             self._token = get_access_token()
         return {"Authorization": f"Bearer {self._token}"}
 
+    def _body_inner_html(self) -> str:
+        original_text = html.escape(" ".join(self._original_parts)) or "(in ascolto...)"
+        translation_text = html.escape(" ".join(self._translation_parts)) or "(nessuna traduzione ancora)"
+        return (
+            "<p>Trascrizione live avviata il {ts}</p>"
+            "<p><b>ORIGINALE</b></p>"
+            "<p>{orig}</p>"
+            "<p><b>TRADUZIONE</b></p>"
+            "<p>{trans}</p>"
+        ).format(ts=self._created_ts, orig=original_text, trans=translation_text)
+
     def _create_page(self) -> str:
         if not self.section_id:
             raise RuntimeError(
                 "ONENOTE_SECTION_ID non configurato. Esegui scripts/test_onenote.py per elencare "
                 "le sezioni disponibili e trovare l'ID da mettere in .env."
             )
-        # Nota: la Graph API di OneNote non accetta target custom (data-id) per il PATCH
-        # di contenuto ("target element is not a valid updateable element", anche su
-        # elementi che esistono e persistono) — l'unico target affidabile è lo speciale
-        # "body", che appende in fondo alla pagina.
-        body_html = (
-            "<html><head><title>{title}</title></head><body>"
-            "<p>Trascrizione live avviata il {ts}</p>"
-            "</body></html>"
-        ).format(
-            title=html.escape(self.page_title),
-            ts=datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        self._created_ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        body_html = "<html><head><title>{title}</title></head><body>{inner}</body></html>".format(
+            title=html.escape(self.page_title), inner=self._body_inner_html()
         )
 
         resp = requests.post(
@@ -107,9 +121,12 @@ class OneNoteWriter:
         self._flush()
 
     def enqueue(self, original: str, translation: str) -> None:
-        timestamp = datetime.datetime.now().strftime("%H:%M:%S")
         with self._lock:
-            self._pending.append((timestamp, original, translation))
+            if original:
+                self._original_parts.append(original.strip())
+            if translation:
+                self._translation_parts.append(translation.strip())
+            self._version += 1
 
     def _run(self) -> None:
         while not self._stop_event.wait(self.flush_seconds):
@@ -117,13 +134,12 @@ class OneNoteWriter:
 
     def _flush(self) -> None:
         with self._lock:
-            if not self._pending or self._page_id is None:
+            if self._version == self._sent_version or self._page_id is None:
                 return
-            rows = self._pending
-            self._pending = []
+            version_to_send = self._version
+            body_inner = self._body_inner_html()
 
-        rows_html = "".join(self._row_html(ts, orig, trans) for ts, orig, trans in rows)
-        commands = [{"target": "body", "action": "append", "content": rows_html}]
+        commands = [{"target": "body", "action": "replace", "content": body_inner}]
 
         resp = requests.patch(
             f"{GRAPH_BASE}/me/onenote/pages/{self._page_id}/content",
@@ -139,22 +155,13 @@ class OneNoteWriter:
                 timeout=15,
             )
 
-        if resp.status_code >= 400:
-            # le righe non scritte tornano in coda per il prossimo giro; l'errore viene
-            # comunque segnalato subito, altrimenti un fallimento persistente passa inosservato
+        if resp.status_code < 400:
             with self._lock:
-                self._pending = rows + self._pending
+                # non un semplice "= False": se nel frattempo è arrivato altro
+                # testo (self._version è avanzato oltre version_to_send), il
+                # buffer resta "sporco" e il prossimo giro rimanda tutto,
+                # incluso quanto accumulato durante questa richiesta
+                self._sent_version = max(self._sent_version, version_to_send)
+        else:
             if self.on_error:
                 self.on_error(f"HTTP {resp.status_code}: {resp.text[:200]}")
-
-    @staticmethod
-    def _row_html(ts: str, orig: str, trans: str) -> str:
-        line = (
-            '<p style="margin-bottom:0"><span style="color:#888888;font-size:9pt">[{ts}]</span> '
-            "{orig}</p>"
-        ).format(ts=html.escape(ts), orig=html.escape(orig))
-        if trans:
-            line += (
-                '<p style="margin-top:0;margin-left:16px"><b>→ {trans}</b></p>'
-            ).format(trans=html.escape(trans))
-        return line
